@@ -1,0 +1,1442 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>SONIC-MAN · Fuga de Green Hill</title>
+<style>
+  :root{
+    --sonic:#3ba9ff; --sonic-lite:#7fd4ff; --ring:#ffd24a; --neon:#5fd0ff; --bg:#04060f;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0; height:100%; overflow:hidden; user-select:none;
+    background:radial-gradient(ellipse at 50% -10%, #103060 0%, #071127 45%, #04060f 100%);
+    color:#e8f4ff; font-family:"Trebuchet MS",Verdana,system-ui,sans-serif;
+  }
+  #app{height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:6px;}
+
+  #stage{position:relative; display:flex; align-items:center; justify-content:center; max-width:100%;}
+  #game{
+    display:block; width:auto; height:min(calc(100dvh - 132px), 840px); max-width:100vw;
+    border-radius:16px; background:#04060f; touch-action:none;
+    box-shadow:0 0 0 2px #123a63, 0 0 46px rgba(59,169,255,.28), 0 18px 50px rgba(0,0,0,.65);
+  }
+
+  /* ---------- overlays ---------- */
+  #overlay{
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    border-radius:16px; background:rgba(3,6,16,.82); backdrop-filter:blur(3px); padding:16px; text-align:center;
+  }
+  #overlay.on{display:flex;}
+  #overlay .card{max-width:520px; animation:pop .22s ease-out;}
+  @keyframes pop{from{transform:scale(.94); opacity:0} to{transform:scale(1); opacity:1}}
+  #overlay h1{
+    margin:0 0 2px; font-size:clamp(30px,6vw,54px); letter-spacing:2px; line-height:1;
+    color:#eaf7ff; text-shadow:0 0 14px rgba(59,169,255,.85), 0 0 34px rgba(59,169,255,.45), 0 3px 0 #0a2a52;
+  }
+  #overlay h1 .gold{color:var(--ring); text-shadow:0 0 14px rgba(255,210,74,.8), 0 3px 0 #6a4a00;}
+  #overlay h2{margin:6px 0 10px; font-size:clamp(16px,3.4vw,22px); color:var(--sonic-lite); font-weight:700;}
+  #overlay p{margin:8px 0; font-size:14px; line-height:1.5; color:#b9d5ee;}
+  #overlay .row{display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:14px;}
+  .btn{
+    cursor:pointer; border:0; border-radius:12px; padding:12px 22px; font:inherit; font-weight:700; font-size:16px;
+    color:#04203c; background:linear-gradient(#8fdcff,#3ba9ff); box-shadow:0 4px 0 #17608f, 0 0 22px rgba(59,169,255,.5);
+    transition:transform .07s, box-shadow .07s;
+  }
+  .btn:active{transform:translateY(3px); box-shadow:0 1px 0 #17608f, 0 0 22px rgba(59,169,255,.5);}
+  .btn.ghost{background:linear-gradient(#2b4f79,#1b3352); color:#dcefff; box-shadow:0 4px 0 #0d1f34;}
+  .keys{display:flex; gap:14px; flex-wrap:wrap; justify-content:center; margin-top:12px; font-size:12.5px; color:#9fbdd8;}
+  .keys b{color:var(--ring);}
+
+  /* ---------- barra inferior ---------- */
+  #bar{display:flex; gap:8px; align-items:center; justify-content:center; flex-wrap:wrap;}
+  .mini{
+    cursor:pointer; border:1px solid #1f4a78; border-radius:10px; padding:7px 12px; font:inherit; font-size:13px; font-weight:700;
+    background:#0b1c31; color:#cfe6ff; box-shadow:0 0 12px rgba(59,169,255,.15);
+  }
+  .mini:active{background:#12314f;}
+  .hint{display:none; font-size:12px; color:#7d9cba;}
+  @media (hover:hover) and (pointer:fine){ .hint{display:block;} }
+
+  /* ---------- cruceta táctil ---------- */
+  #pad{display:none; grid-template-columns:repeat(3,58px); grid-template-rows:repeat(3,58px); gap:6px; margin-top:2px;}
+  body.touch #pad{display:grid;}
+  #pad button{
+    border:1px solid #2a5a8c; background:#0e2138; color:#bfe2ff; border-radius:14px; font-size:22px; font-weight:700;
+    display:flex; align-items:center; justify-content:center; touch-action:none;
+  }
+  #pad button:active{background:#1c4a78;}
+  #pad .u{grid-area:1/2;} #pad .l{grid-area:2/1;} #pad .r{grid-area:2/3;} #pad .d{grid-area:3/2;}
+  #pad .c{grid-area:2/2; border:0; background:none; color:#3d6a95; font-size:11px;}
+  body.touch #game{height:min(calc(100dvh - 300px), 840px);}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="game" aria-label="Tablero de Sonic-Man"></canvas>
+    <div id="overlay"><div class="card" id="overlayCard"></div></div>
+  </div>
+
+  <div id="bar">
+    <button class="mini" id="btnPause">⏸ Pausa</button>
+    <button class="mini" id="btnSound">🔊 Sonido</button>
+    <span class="hint">Mover: <b>← ↑ ↓ →</b> / <b>WASD</b> · Pausa: <b>P</b> · Sonido: <b>M</b></span>
+  </div>
+
+  <div id="pad">
+    <button class="u" data-dir="up">▲</button>
+    <button class="l" data-dir="left">◀</button>
+    <span class="c">SPIN</span>
+    <button class="r" data-dir="right">▶</button>
+    <button class="d" data-dir="down">▼</button>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   SONIC-MAN · Fuga de Green Hill
+   Pac-Man con Sonic: anillos en vez de puntos, esmeraldas en vez de
+   power pellets y badniks en vez de fantasmas.
+   - Laberinto 28 x 31 casillas, idéntico en espíritu al arcade.
+   - IA clásica: scatter/chase, objetivos por personalidad, modo huida.
+   ===================================================================== */
+(function(){
+'use strict';
+
+/* ------------------------------------------------------------------ *
+ * 1) TABLERO
+ * ------------------------------------------------------------------ */
+const RAW_MAZE = [
+  "############################",
+  "#............##............#",
+  "#.####.#####.##.#####.####.#",
+  "#o####.#####.##.#####.####o#",
+  "#.####.#####.##.#####.####.#",
+  "#..........................#",
+  "#.####.##.########.##.####.#",
+  "#.####.##.########.##.####.#",
+  "#......##....##....##......#",
+  "######.#####.##.#####.######",
+  "######.#####.##.#####.######",
+  "######.##..........##.######",
+  "######.##.###--###.##.######",
+  "######.##.#      #.##.######",
+  "      .   #      #   .      ",
+  "######.##.#      #.##.######",
+  "######.##.########.##.######",
+  "######.##..........##.######",
+  "######.##.########.##.######",
+  "######.##.########.##.######",
+  "#............##............#",
+  "#.####.#####.##.#####.####.#",
+  "#.####.#####.##.#####.####.#",
+  "#o..##.......  .......##..o#",
+  "###.##.##.########.##.##.###",
+  "###.##.##.########.##.##.###",
+  "#......##....##....##......#",
+  "#.##########.##.##########.#",
+  "#.##########.##.##########.#",
+  "#..........................#",
+  "############################"
+];
+
+const COLS = 28, ROWS = 31, TILE = 24;
+const MAZE_W = COLS*TILE, MAZE_H = ROWS*TILE;
+const HUD_TOP = 52, HUD_BOTTOM = 46;
+const CW = MAZE_W, CH = HUD_TOP + MAZE_H + HUD_BOTTOM;
+
+const EMPTY = 0, WALL = 1, DOOR = 2;
+
+/* grid[r*COLS+c] */
+const grid = new Uint8Array(COLS*ROWS);
+const pellets = new Uint8Array(COLS*ROWS);   // 0 = nada, 1 = anillo, 2 = esmeralda
+let homeDist = new Int16Array(COLS*ROWS);    // distancia BFS a la casa (para badniks destruidos)
+
+const DOOR_C = 13, DOOR_R = 12;              // casilla de la puerta
+const HOUSE_TILE = { c:13, r:14 };           // destino final de los badniks destruidos
+const PLAYER_START = { c:13, r:23 };
+const EXIT_C = 13, EXIT_R = 11;              // casilla sobre la puerta
+
+for(let r=0;r<ROWS;r++){
+  for(let c=0;c<COLS;c++){
+    const ch = RAW_MAZE[r][c];
+    grid[r*COLS+c] = (ch === '#') ? WALL : (ch === '-' ? DOOR : EMPTY);
+  }
+}
+
+const cellAt = (c,r) => (r<0||r>=ROWS) ? WALL : grid[r*COLS + (((c%COLS)+COLS)%COLS)];
+const wrapCol = c => ((c % COLS) + COLS) % COLS;
+const tileCX = c => c*TILE + TILE/2;
+const tileCY = r => HUD_TOP + r*TILE + TILE/2;
+
+/* ------------------------------------------------------------------ *
+ * 2) UTILIDADES
+ * ------------------------------------------------------------------ */
+const clamp = (v,a,b) => v<a?a:(v>b?b:v);
+const rnd   = n => Math.random()*n;
+const DIRS  = [{x:0,y:-1},{x:-1,y:0},{x:0,y:1},{x:1,y:0}];  // arriba, izq, abajo, der (orden de desempate del arcade)
+const D_UP = DIRS[0], D_LEFT = DIRS[1], D_DOWN = DIRS[2], D_RIGHT = DIRS[3];
+const dist2 = (x1,y1,x2,y2) => { const dx=x1-x2, dy=y1-y2; return dx*dx+dy*dy; };
+
+/* ------------------------------------------------------------------ *
+ * 3) AUDIO (generado, sin archivos externos)
+ * ------------------------------------------------------------------ */
+const Sound = {
+  ctx:null, master:null, on:true, siren:null, sirenGain:null, sirenLfo:null,
+  init(){
+    if(this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.55;
+    this.master.connect(this.ctx.destination);
+  },
+  resume(){ if(this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+  blip(freq, dur, o){
+    if(!this.on || !this.ctx) return;
+    o = o || {};
+    const t = this.ctx.currentTime, vol = o.vol || 0.09;
+    const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+    osc.type = o.type || 'square';
+    osc.frequency.setValueAtTime(freq, t);
+    if(o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(40,o.to), t+dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t+0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    osc.connect(g); g.connect(this.master);
+    osc.start(t); osc.stop(t+dur+0.03);
+  },
+  waka(i){ // "waka-waka" alternando dos tonos cortos
+    if(!this.on || !this.ctx) return;
+    const up = (i%2===0);
+    this.blip(up?520:340, 0.075, {type:'square', vol:0.055, to: up?300:520});
+  },
+  emerald(){
+    [0,1,2,3].forEach(i => setTimeout(() => this.blip(520+i*180, 0.09, {type:'triangle', vol:0.08}), i*55));
+  },
+  eatBadnik(combo){
+    this.blip(300+combo*120, 0.10, {type:'square', vol:0.10, to:900+combo*200});
+  },
+  bonus(){
+    [0,1,2].forEach(i => setTimeout(() => this.blip(700+i*260, 0.10, {type:'triangle', vol:0.09}), i*70));
+  },
+  death(){
+    const seq = [700,620,540,460,380,300,230,160];
+    seq.forEach((f,i) => setTimeout(() => this.blip(f, 0.16, {type:'sawtooth', vol:0.09, to:f*0.6}), i*95));
+  },
+  extraLife(){ [0,1,2,3,4].forEach(i => setTimeout(()=>this.blip(440+i*160,0.10,{type:'square',vol:0.08}), i*80)); },
+  levelUp(){ [0,1,2,3,4,5].forEach(i => setTimeout(()=>this.blip(300+i*130,0.11,{type:'triangle',vol:0.09}), i*95)); },
+  startJingle(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>this.blip(f,0.16,{type:'square',vol:0.085}), i*130)); },
+  sirenStart(){
+    if(!this.ctx || this.siren) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    const lfo = this.ctx.createOscillator(), lg = this.ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = 160;
+    lfo.type = 'sine'; lfo.frequency.value = 3.2; lg.gain.value = 30;
+    lfo.connect(lg); lg.connect(o.frequency);
+    g.gain.value = 0; o.connect(g); g.connect(this.master);
+    o.start(); lfo.start();
+    this.siren = o; this.sirenGain = g; this.sirenLfo = lfo;
+  },
+  sirenSet(progress, fright){
+    if(!this.siren) return;
+    this.sirenGain.gain.value = (this.on && game.state === 'play') ? 0.022 : 0;
+    this.sirenLfo.frequency.value = fright ? 9 : 3.2;
+    this.siren.frequency.value = fright ? 240 : 140 + 110*progress;
+  },
+  sirenStop(){
+    if(!this.siren) return;
+    try{ this.siren.stop(); this.sirenLfo.stop(); }catch(e){}
+    this.siren = null;
+  }
+};
+
+/* ------------------------------------------------------------------ *
+ * 4) ENTIDADES
+ * ------------------------------------------------------------------ */
+const player = { tx:PLAYER_START.c, ty:PLAYER_START.r, t:0, dir:{x:0,y:0}, want:null, face:{x:-1,y:0}, x:0, y:0, spin:0 };
+
+const BADNIK_DEF = [
+  { key:'motobug', name:'Motobug',      scatter:{c:25,r:0},  homeX:324, dots:0,   wait:0    },
+  { key:'buzz',    name:'Buzz Bomber',  scatter:{c:2, r:0},  homeX:292, dots:0,   wait:1.2  },
+  { key:'crab',    name:'Crabmeat',     scatter:{c:27,r:30}, homeX:356, dots:30,  wait:4.5  },
+  { key:'cater',   name:'Caterkiller',  scatter:{c:0, r:30}, homeX:324, dots:60,  wait:7    }
+];
+
+let badniks = [];
+function makeBadniks(){
+  badniks = BADNIK_DEF.map((d,i) => ({
+    idx:i, key:d.key, name:d.name, scatter:d.scatter,
+    tx:PLAYER_START.c, ty:PLAYER_START.r, t:0, dir:{x:0,y:0},
+    x:0, y:0, homeX:d.homeX, homeY:tileCY(14), bob:rnd(6), waitT:0, hurry:false,
+    state: (i===0 ? 'out' : 'home'),
+    dots:d.dots, waitLimit:d.wait, eyeX:0, eyeY:0
+  }));
+  for(const g of badniks){
+    /* qué casillas puede pisar este badnik (la puerta sólo para entrar/salir de casa) */
+    g.pass = (c,r) => {
+      const v = cellAt(c,r);
+      if(v === WALL) return false;
+      if(v === DOOR) return (g.state === 'eaten' || g.state === 'home' || g.state === 'leaving');
+      return true;
+    };
+  }
+  /* Motobug empieza fuera, justo encima de la puerta */
+  badniks[0].tx = EXIT_C; badniks[0].ty = EXIT_R; badniks[0].dir = {x:-1,y:0};
+}
+makeBadniks();
+
+/* ------------------------------------------------------------------ *
+ * 5) ESTADO DEL JUEGO
+ * ------------------------------------------------------------------ */
+const ITEMS = [
+  { key:'ring',    pts:100,  label:'Aro' },
+  { key:'chao',    pts:300,  label:'Chao' },
+  { key:'flicky',  pts:500,  label:'Flicky' },
+  { key:'emerald', pts:700,  label:'Esmeralda' },
+  { key:'shield',  pts:1000, label:'Escudo' },
+  { key:'shoe',    pts:2000, label:'Zapatos' },
+  { key:'tails',   pts:3000, label:'Tails' },
+  { key:'super',   pts:5000, label:'Super Sonic' }
+];
+
+const game = {
+  state:'title',              // title | ready | play | dying | clear | over | paused
+  score:0, hiscore:0, level:1, lives:3,
+  dotsEaten:0, dotsLeft:0, dotsTotal:0,
+  time:0, readyT:0, dyingT:0, clearT:0, freeze:0,
+  modeIndex:0, modeTimer:0, mode:'scatter', prevMode:'scatter',
+  frightTimer:0, frightTotal:0, combo:0,
+  bonus:null, bonuses:[], bonusCount:0,
+  popups:[], particles:[], extraAwarded:false,
+  flash:0
+};
+
+function hiscoreLoad(){
+  try{ game.hiscore = parseInt(localStorage.getItem('sonicman.hiscore')||'0',10) || 0; }catch(e){ game.hiscore = 0; }
+}
+function hiscoreSave(){
+  try{ localStorage.setItem('sonicman.hiscore', String(game.hiscore)); }catch(e){}
+}
+hiscoreLoad();
+
+/* ------------------------------------------------------------------ *
+ * 6) LÓGICA DE MOVIMIENTO (rejilla con interpolación)
+ *    Cada entidad: tx,ty (casilla), dir, t (0..1 hacia la siguiente casilla)
+ * ------------------------------------------------------------------ */
+function passable(c,r,isGhost,forceDoor){
+  const v = cellAt(c,r);
+  if(v === WALL) return false;
+  if(v === DOOR) return isGhost || !!forceDoor;
+  return true;
+}
+
+function advance(e, dist, onArrive, canPass){
+  let guard = 0;
+  while(dist > 1e-9 && guard++ < 80){
+    if(!e.dir.x && !e.dir.y) return;
+    if(e.t === 0 && !canPass(e.tx+e.dir.x, e.ty+e.dir.y)) return;   // pared delante
+    const remain = 1 - e.t;
+    if(dist < remain){ e.t += dist; dist = 0; }
+    else{
+      dist -= remain;
+      e.tx = wrapCol(e.tx + e.dir.x);
+      e.ty += e.dir.y;
+      e.t = 0;
+      onArrive(e);
+    }
+  }
+}
+
+/* --- Jugador ------------------------------------------------------- */
+function playerPreMove(){
+  const p = player, w = p.want;
+  if(!w || (!w.x && !w.y) || game.state !== 'play') return;
+  const cur = p.dir, moving = (cur.x || cur.y);
+  if(moving && w.x === -cur.x && w.y === -cur.y){        // reversa inmediata
+    if(p.t > 0){ p.tx = wrapCol(p.tx + cur.x); p.ty += cur.y; p.dir = {x:w.x,y:w.y}; p.t = 1 - p.t; }
+    else p.dir = {x:w.x, y:w.y};
+    return;
+  }
+  if(moving && w.x === cur.x && w.y === cur.y) return;   // misma dirección
+  if(p.t > 0.30) return;                                 // aún no llega al cruce
+  if(!passable(p.tx + w.x, p.ty + w.y, false)) return;
+  p.t = 0; p.dir = {x:w.x, y:w.y};                       // giro en la casilla
+}
+
+function playerTileArrive(){
+  const idx = player.ty*COLS + player.tx;
+  const v = pellets[idx];
+  if(v){
+    pellets[idx] = 0;
+    game.dotsEaten++; game.dotsLeft--;
+    if(v === 1){ addScore(10); Sound.waka(game.dotsEaten); }
+    else { addScore(50); startFright(); Sound.emerald(); }
+    if(game.dotsLeft === 0) levelClear();
+  }
+}
+
+function updatePlayer(dt){
+  const p = player;
+  playerPreMove();
+  if(p.dir.x || p.dir.y) p.spin += dt*14*playerSpeed()/7.6;
+  advance(p, playerSpeed()*dt, playerTileArrive, (c,r)=>passable(c,r,false));
+  syncPixel(p);
+}
+
+function playerSpeed(){ return 7.6 + 0.05*Math.min(game.level-1, 10); }
+
+/* --- Badniks ------------------------------------------------------- */
+function badnikSpeed(g){
+  if(g.state === 'eaten') return 17;
+  let s = 6.55 + 0.17*Math.min(game.level-1, 12);
+  if(isFrightened(g)) s = 4.1;
+  if(g.ty === 14 && (g.tx <= 5 || g.tx >= 22)) s *= 0.55;      // túnel
+  if(g.key === 'motobug' && !isFrightened(g)){                 // "modo turbo"
+    if(game.dotsLeft < 30) s *= 1.05;
+    if(game.dotsLeft < 10) s *= 1.10;
+  }
+  return s;
+}
+const isFrightened = g => game.frightTimer > 0 && g.state !== 'eaten';
+
+function badnikTarget(g){
+  const p = player;
+  if(game.mode === 'scatter') return g.scatter;
+  switch(g.key){
+    case 'motobug': return { c:p.tx, r:p.ty };
+    case 'buzz': {
+      const d = (p.dir.x||p.dir.y) ? p.dir : p.face;
+      return { c:p.tx + d.x*4, r:p.ty + d.y*4 };
+    }
+    case 'crab': {
+      const d = (p.dir.x||p.dir.y) ? p.dir : p.face;
+      const ax = p.tx + d.x*2, ay = p.ty + d.y*2;
+      const b = badniks[0];
+      return { c: ax + (ax - b.tx), r: ay + (ay - b.ty) };
+    }
+    default: {   // caterkiller: tímido
+      const far = dist2(g.tx,g.ty,p.tx,p.ty) > 64;
+      return far ? { c:p.tx, r:p.ty } : g.scatter;
+    }
+  }
+}
+
+function badnikChooseDir(g){
+  const rev = { x:-g.dir.x, y:-g.dir.y };
+  const opts = [];
+  for(const d of DIRS){
+    if(!g.pass(g.tx+d.x, g.ty+d.y)) continue;
+    if(g.state === 'eaten' || !(d.x === rev.x && d.y === rev.y)) opts.push(d);
+  }
+  if(!opts.length){ return (g.dir.x||g.dir.y) ? rev : {x:-1,y:0}; }
+
+  if(g.state === 'eaten'){                       // gradiente hacia la casa (nunca se atasca)
+    let best = opts[0], bv = Infinity;
+    for(const d of opts){
+      const v = homeDist[(g.ty+d.y)*COLS + wrapCol(g.tx+d.x)];
+      if(v >= 0 && v < bv){ bv = v; best = d; }
+    }
+    return best;
+  }
+
+  if(isFrightened(g)){                          // huida: mayormente lejos, a veces caótico
+    if(Math.random() < 0.4) return opts[Math.floor(rnd(opts.length))];
+    let best = opts[0], bd = -Infinity;
+    for(const d of opts){
+      const dd = dist2(g.tx+d.x, g.ty+d.y, player.tx, player.ty);
+      if(dd > bd){ bd = dd; best = d; }
+    }
+    return best;
+  }
+
+  const t = badnikTarget(g);
+  let best = opts[0], bd = Infinity;
+  for(const d of opts){                          // empate => orden arriba, izq, abajo, der
+    const dd = dist2(g.tx+d.x, g.ty+d.y, t.c, t.r);
+    if(dd < bd){ bd = dd; best = d; }
+  }
+  return best;
+}
+
+function badnikTileArrive(g){
+  if(g.state === 'eaten' && g.tx === HOUSE_TILE.c && g.ty === HOUSE_TILE.r){
+    g.state = 'home'; g.waitT = 0; g.hurry = true; g.dir = {x:0,y:0};
+    g.inPlace = false; g.path = null; g.pathI = 0;
+    return;
+  }
+  g.dir = badnikChooseDir(g);
+}
+
+function updateBadnik(g, dt){
+  /* --- dentro de la casa: colocarse, esperar turno y mecerse --- */
+  if(g.state === 'home'){
+    g.waitT += dt; g.bob += dt;
+    if(!g.inPlace){
+      const step = 3.0*TILE*dt;
+      if(Math.abs(g.x-g.homeX) > 0.5) g.x += Math.sign(g.homeX-g.x)*Math.min(step, Math.abs(g.homeX-g.x));
+      else if(Math.abs(g.y-g.homeY) > 0.5) g.y += Math.sign(g.homeY-g.y)*Math.min(step, Math.abs(g.homeY-g.y));
+      else g.inPlace = true;
+    }
+    if(g.inPlace) g.y = g.homeY + Math.sin(g.bob*3.4)*4.5;
+    const lim = g.hurry ? 0.75 : g.waitLimit;
+    const ready = g.hurry ? (g.waitT >= lim) : (game.dotsEaten >= g.dots || g.waitT >= lim);
+    if(ready){
+      g.state = 'leaving'; g.hurry = false; g.inPlace = false; g.bob = 0;
+      const midY = tileCY(14), exX = tileCX(EXIT_C), exY = tileCY(EXIT_R);
+      /* ruta: subir/bajar a la altura media -> deslizarse a la columna de la puerta -> salir */
+      g.path = [ {x:g.x, y:midY}, {x:exX, y:midY}, {x:exX, y:exY} ];
+      g.pathI = 0;
+    }
+    return;
+  }
+  /* --- saliendo de la casa siguiendo la ruta --- */
+  if(g.state === 'leaving'){
+    const step = 3.2*TILE*dt;
+    const wp = g.path[g.pathI];
+    const dx = wp.x - g.x, dy = wp.y - g.y;
+    const d = Math.sqrt(dx*dx + dy*dy);
+    if(d <= step + 1e-6){
+      g.x = wp.x; g.y = wp.y; g.pathI++;
+      if(g.pathI >= g.path.length){
+        g.tx = EXIT_C; g.ty = EXIT_R; g.t = 0;
+        g.dir = (g.scatter.c <= EXIT_C) ? {x:-1,y:0} : {x:1,y:0};
+        g.state = 'out'; g.path = null; g.pathI = 0;
+      }
+    }else{
+      g.x += dx/d*step; g.y += dy/d*step;
+    }
+    return;
+  }
+  if(g.t === 0 && !g.pass(g.tx+g.dir.x, g.ty+g.dir.y)) g.dir = badnikChooseDir(g);
+  advance(g, badnikSpeed(g)*dt, badnikTileArrive, g.pass);
+  syncPixel(g);
+  /* ojos siguen la dirección */
+  const look = (g.dir.x || g.dir.y) ? g.dir : {x:0,y:0};
+  g.eyeX += (look.x - g.eyeX)*Math.min(1, dt*8);
+  g.eyeY += (look.y - g.eyeY)*Math.min(1, dt*8);
+}
+
+function reverseBadnik(g){
+  if(g.state !== 'out') return;
+  if(g.t > 0){ g.tx = wrapCol(g.tx + g.dir.x); g.ty += g.dir.y; g.t = 1 - g.t; }
+  g.dir = { x:-g.dir.x, y:-g.dir.y };
+  syncPixel(g);
+}
+
+function syncPixel(e){
+  if(e.state === 'home' || e.state === 'leaving') return;   // su x,y es la fuente de verdad
+  e.x = tileCX(e.tx) + e.dir.x*e.t*TILE;
+  e.y = tileCY(e.ty) + e.dir.y*e.t*TILE;
+}
+
+/* ------------------------------------------------------------------ *
+ * 7) RITMOS Y MODOS (scatter / chase)
+ * ------------------------------------------------------------------ */
+function buildSchedule(level){
+  const s = Math.max(2, 7 - (level-1));
+  return [ ['scatter',s], ['chase',20], ['scatter',s], ['chase',20],
+           ['scatter',Math.max(2,s-2)], ['chase',20], ['scatter',Math.max(2,s-2)], ['chase',Infinity] ];
+}
+let schedule = buildSchedule(1);
+
+function applyModePhase(){
+  const ph = schedule[Math.min(game.modeIndex, schedule.length-1)];
+  const changed = ph[0] !== game.prevMode;
+  game.mode = ph[0];
+  game.modeTimer = ph[1];
+  game.prevMode = ph[0];
+  if(changed) badniks.forEach(reverseBadnik);
+}
+
+function updateModes(dt){
+  if(game.frightTimer > 0){
+    game.frightTimer -= dt;
+    if(game.frightTimer <= 0){ game.frightTimer = 0; game.combo = 0; }
+    return;                                   // los modos se congelan durante el susto
+  }
+  game.modeTimer -= dt;
+  if(game.modeTimer <= 0){ game.modeIndex++; applyModePhase(); }
+}
+
+function startFright(){
+  game.frightTotal = Math.max(2.0, 7.5 - (game.level-1)*0.55);
+  game.frightTimer = game.frightTotal;
+  game.combo = 0;
+  badniks.forEach(g => { if(g.state === 'out') reverseBadnik(g); });
+}
+
+/* ------------------------------------------------------------------ *
+ * 8) PUNTOS, VIDAS Y ESTADOS
+ * ------------------------------------------------------------------ */
+function addScore(n){
+  game.score += n;
+  if(game.score > game.hiscore){ game.hiscore = game.score; hiscoreSave(); }
+  if(!game.extraAwarded && game.score >= 10000){
+    game.extraAwarded = true; game.lives++;
+    Sound.extraLife();
+    popups(-1, -1, '¡VIDA EXTRA!', 1.6, '#ffd24a');
+  }
+}
+function popups(x, y, text, life, color){
+  game.popups.push({ x, y, text, life, max:life, color: color||'#eaf7ff' });
+}
+
+function resetRound(){
+  player.tx = PLAYER_START.c; player.ty = PLAYER_START.r; player.t = 0;
+  player.dir = {x:0,y:0}; player.want = null; player.face = {x:-1,y:0};
+  syncPixel(player);
+  makeBadniks();
+  syncPixel(badniks[0]);
+  badniks.forEach(g => { if(g.state === 'home') { g.x = g.homeX; g.y = g.homeY; } });
+  game.frightTimer = 0; game.combo = 0; game.freeze = 0;
+  game.modeIndex = 0; game.prevMode = 'chase'; applyModePhase();
+  game.popups.length = 0; game.particles.length = 0;
+  game.state = 'ready'; game.readyT = 1.7;
+}
+
+function resetLevel(){
+  pellets.fill(0);
+  game.dotsEaten = 0; game.dotsLeft = 0;
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      const ch = RAW_MAZE[r][c];
+      if(ch === '#') continue;
+      if(ch === '-') continue;
+      if(r === 14 && (c <= 5 || c >= 22)) continue;      // túnel sin anillos
+      if(r === PLAYER_START.r && (c === PLAYER_START.c || c === PLAYER_START.c+1)) continue;  // zona de salida
+      if(ch === '.'){ pellets[r*COLS+c] = 1; game.dotsLeft++; }
+      else if(ch === 'o'){ pellets[r*COLS+c] = 2; game.dotsLeft++; }
+    }
+  }
+  game.dotsTotal = game.dotsLeft;
+  schedule = buildSchedule(game.level);
+  game.bonus = null; game.bonusCount = 0;
+  computeHomeDist();
+  resetRound();
+}
+
+function computeHomeDist(){
+  homeDist.fill(-1);
+  const start = HOUSE_TILE.r*COLS + HOUSE_TILE.c;
+  homeDist[start] = 0;
+  const queue = [start];
+  for(let i=0;i<queue.length;i++){
+    const cur = queue[i], c = cur % COLS, r = (cur - c)/COLS, d = homeDist[cur]+1;
+    for(const dd of DIRS){
+      const nc = wrapCol(c+dd.x), nr = r+dd.y;
+      if(nr < 0 || nr >= ROWS) continue;
+      const ni = nr*COLS+nc;
+      if(grid[ni] === WALL || homeDist[ni] >= 0) continue;
+      homeDist[ni] = d; queue.push(ni);
+    }
+  }
+}
+
+function loseLife(){
+  game.state = 'dying'; game.dyingT = 0;
+  Sound.death(); Sound.sirenSet(0, false);
+  for(let i=0;i<26;i++){                                   // anillos volando
+    const a = rnd(Math.PI*2), sp = 60 + rnd(190);
+    game.particles.push({ x:player.x, y:player.y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp - 40,
+                          life:1.1, max:1.1, kind:'ring', rot:rnd(6), spin:6+rnd(6) });
+  }
+}
+
+function afterDeath(){
+  game.lives--;
+  if(game.lives < 0){
+    game.state = 'over';
+    Sound.sirenStop();
+    showGameOver();
+  }else{
+    game.state = 'ready'; game.readyT = 1.7;
+    resetRound();
+    game.state = 'ready'; game.readyT = 1.7;
+  }
+}
+
+function levelClear(){
+  game.state = 'clear'; game.clearT = 2.6; game.flash = 0;
+  Sound.sirenStop(); Sound.levelUp();
+  addScore(500 + game.level*100);
+}
+
+function nextLevel(){
+  game.level++;
+  game.lives = Math.max(game.lives, 0);
+  resetLevel();
+}
+
+/* ------------------------------------------------------------------ *
+ * 9) COLISIONES Y BONUS
+ * ------------------------------------------------------------------ */
+function wrapDX(a,b){
+  let d = a-b;
+  if(d >  MAZE_W/2) d -= MAZE_W;
+  if(d < -MAZE_W/2) d += MAZE_W;
+  return d;
+}
+
+function eatCheck(){
+  for(const g of badniks){
+    if(g.state !== 'out' && g.state !== 'leaving') continue;
+    const dx = wrapDX(player.x, g.x), dy = player.y - g.y;
+    if(dx*dx + dy*dy > (TILE*0.72)*(TILE*0.72)) continue;
+    if(isFrightened(g)) eatBadnik(g); else { loseLife(); return; }
+  }
+}
+
+function eatBadnik(g){
+  game.combo = Math.min(game.combo+1, 4);
+  const pts = 200 * Math.pow(2, game.combo-1);
+  addScore(pts);
+  popups(g.x, g.y, '+' + pts, 1.1, '#8ef0ff');
+  g.state = 'eaten'; g.t = 0; g.path = null; g.pathI = 0; g.dir = badnikChooseDir(g);
+  game.freeze = 0.55;
+  Sound.eatBadnik(game.combo);
+}
+
+function spawnBonus(){
+  const idx = Math.min(game.bonusCount, ITEMS.length-1);
+  game.bonus = { idx, t:9.5 };
+  game.bonusCount++;
+  Sound.blip(880, 0.12, {type:'triangle', vol:0.07, to:1320});
+}
+
+function updateBonus(dt){
+  if(game.bonus){
+    game.bonus.t -= dt;
+    const bx = tileCX(13)+TILE/2, by = tileCY(17);
+    const dx = wrapDX(player.x, bx), dy = player.y-by;
+    if(dx*dx+dy*dy < (TILE*0.8)*(TILE*0.8)){
+      const it = ITEMS[game.bonus.idx];
+      addScore(it.pts);
+      game.bonuses.push(it);
+      popups(bx, by, '+'+it.pts+' '+it.label, 1.3, '#ffd24a');
+      Sound.bonus();
+      game.bonus = null;
+    }else if(game.bonus.t <= 0) game.bonus = null;
+  }
+  if(!game.bonus && (game.dotsEaten === 70 || game.dotsEaten === 170)) spawnBonus();
+}
+
+/* ------------------------------------------------------------------ *
+ * 10) BUCLE PRINCIPAL
+ * ------------------------------------------------------------------ */
+let last = performance.now();
+function frame(now){
+  let dt = (now - last)/1000;
+  last = now;
+  if(dt > 0.05) dt = 0.05;                 // evita saltos tras cambiar de pestaña
+  if(dt < 0) dt = 0;                       // por si el reloj retrocede
+  update(dt);
+  render();
+  requestAnimationFrame(frame);
+}
+
+function update(dt){
+  game.time += dt;
+  /* efectos siempre activos */
+  for(let i=game.popups.length-1;i>=0;i--){ if((game.popups[i].life -= dt) <= 0) game.popups.splice(i,1); }
+  for(let i=game.particles.length-1;i>=0;i--){
+    const p = game.particles[i];
+    p.life -= dt; p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 150*dt; p.rot += p.spin*dt;
+    if(p.life <= 0) game.particles.splice(i,1);
+  }
+
+  switch(game.state){
+    case 'ready':
+      game.readyT -= dt;
+      if(game.readyT <= 0){ game.state = 'play'; Sound.sirenStart(); }
+      break;
+
+    case 'play':
+      if(game.freeze > 0){ game.freeze -= dt; break; }
+      updateModes(dt);
+      updatePlayer(dt);
+      badniks.forEach(g => updateBadnik(g, dt));
+      eatCheck();
+      if(game.state !== 'play') break;
+      updateBonus(dt);
+      break;
+
+    case 'dying':
+      game.dyingT += dt;
+      if(game.dyingT > 1.75) afterDeath();
+      break;
+
+    case 'clear':
+      game.clearT -= dt;
+      game.flash += dt;
+      if(game.clearT <= 0) nextLevel();
+      break;
+  }
+
+  if(Sound.siren) Sound.sirenSet(1 - game.dotsLeft/Math.max(1,game.dotsTotal), game.frightTimer > 0);
+}
+
+/* ------------------------------------------------------------------ *
+ * 11) DIBUJO
+ * ------------------------------------------------------------------ */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let DPR = 1;
+
+function setupCanvas(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2.5);
+  canvas.width  = Math.round(CW*DPR);
+  canvas.height = Math.round(CH*DPR);
+  canvas.style.aspectRatio = CW + '/' + CH;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  buildMazeLayer();
+}
+
+let mazeLayer = null;
+function buildMazeLayer(){
+  const off = document.createElement('canvas');
+  off.width = Math.round(CW*DPR); off.height = Math.round(CH*DPR);
+  const g = off.getContext('2d');
+  g.setTransform(DPR,0,0,DPR,0,0);
+
+  const isWall = (c,r) => (r<0||r>=ROWS||c<0||c>=COLS) ? false : grid[r*COLS+c] === WALL;
+
+  /* halo neón exterior */
+  g.save();
+  g.shadowColor = 'rgba(84,196,255,.60)';
+  g.shadowBlur = 10;
+  g.fillStyle = '#4fc3f7';
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+    if(grid[r*COLS+c] !== WALL) continue;
+    g.fillRect(c*TILE, HUD_TOP + r*TILE, TILE, TILE);
+  }
+  g.restore();
+
+  /* relleno oscuro dejando el borde neón a la vista.
+     El degradado es único para todo el laberinto: si fuera por casilla se
+     verían bandas horizontales al repetirse en cada fila. */
+  const wallGrad = g.createLinearGradient(0, HUD_TOP, 0, HUD_TOP + MAZE_H);
+  wallGrad.addColorStop(0,   '#0e3a6c');
+  wallGrad.addColorStop(0.5, '#0a2b53');
+  wallGrad.addColorStop(1,   '#071f3f');
+  g.fillStyle = wallGrad;
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+    if(grid[r*COLS+c] !== WALL) continue;
+    const l = isWall(c-1,r) ? 0 : 3, rr = isWall(c+1,r) ? 0 : 3;
+    const u = isWall(c,r-1) ? 0 : 3, dn = isWall(c,r+1) ? 0 : 3;
+    g.fillRect(c*TILE + l, HUD_TOP + r*TILE + u, TILE - l - rr, TILE - u - dn);
+  }
+
+  /* puerta de la casa de badniks */
+  g.save();
+  g.shadowColor = 'rgba(255,150,215,.9)'; g.shadowBlur = 9;
+  g.fillStyle = '#ffa8dc';
+  g.fillRect(DOOR_C*TILE, HUD_TOP + DOOR_R*TILE + TILE/2 - 2.5, TILE*2, 5);
+  g.restore();
+
+  mazeLayer = off;
+}
+
+/* --- Sonic --------------------------------------------------------- */
+function drawSonic(x, y, r, face, spin, opts){
+  opts = opts || {};
+  const superMode = !!opts.super;
+  const body1 = superMode ? '#fff3a8' : '#59c2ff';
+  const body2 = superMode ? '#ffc422' : '#1f63c9';
+  const body3 = superMode ? '#e59a00' : '#0f3f8f';
+  const skin  = superMode ? '#ffe9b8' : '#f8c98d';
+
+  ctx.save();
+  ctx.translate(x, y);
+  const flip = (face.x < 0) ? -1 : 1;
+  ctx.scale(flip, 1);
+
+  if(opts.spin){                                   // bola girando (spin dash)
+    const rot = spin;
+    ctx.save();
+    ctx.rotate(rot);
+    ctx.shadowColor = superMode ? 'rgba(255,220,90,.8)' : 'rgba(80,190,255,.7)';
+    ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.arc(0,0,r*1.03,0,Math.PI*2);
+    const grad = ctx.createRadialGradient(-r*0.3,-r*0.3,r*0.15, 0,0,r*1.05);
+    grad.addColorStop(0, body1); grad.addColorStop(0.62, body2); grad.addColorStop(1, body3);
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.shadowBlur = 0;
+    /* púas girando */
+    for(let i=0;i<4;i++){
+      ctx.save();
+      ctx.rotate(i*Math.PI/2 + rot*0.6);
+      ctx.beginPath();
+      ctx.moveTo(0, -r*0.15);
+      ctx.quadraticCurveTo(r*0.75, -r*0.62, r*1.02, -r*0.12);
+      ctx.quadraticCurveTo(r*0.72, r*0.22, 0, r*0.15);
+      ctx.closePath();
+      ctx.fillStyle = body3; ctx.fill();
+      ctx.restore();
+    }
+    ctx.beginPath(); ctx.arc(0,0,r*0.42,0,Math.PI*2);
+    ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(0,0,r*0.22,0,Math.PI*2);
+    ctx.fillStyle = body2; ctx.fill();
+    ctx.restore();
+  }else{
+    /* Sonic parado, estilo chibi */
+    ctx.shadowColor = 'rgba(70,170,255,.55)'; ctx.shadowBlur = 10;
+    /* púas traseras */
+    ctx.beginPath();
+    ctx.moveTo(-r*0.55, -r*0.30);
+    ctx.quadraticCurveTo(-r*1.75, -r*0.95, -r*1.55, -r*0.05);
+    ctx.quadraticCurveTo(-r*1.60,  r*0.45, -r*0.80,  r*0.25);
+    ctx.closePath();
+    ctx.fillStyle = body3; ctx.fill();
+    /* orejas */
+    ctx.beginPath(); ctx.moveTo(-r*0.30,-r*0.85); ctx.lineTo(-r*0.05,-r*1.45); ctx.lineTo(r*0.22,-r*0.88); ctx.closePath();
+    ctx.fillStyle = body2; ctx.fill();
+    /* cuerpo/cabeza */
+    ctx.beginPath(); ctx.arc(0,0,r*1.0,0,Math.PI*2);
+    const grad = ctx.createRadialGradient(-r*0.25,-r*0.35,r*0.12, 0,0,r*1.05);
+    grad.addColorStop(0, body1); grad.addColorStop(0.65, body2); grad.addColorStop(1, body3);
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.shadowBlur = 0;
+    /* hocico */
+    ctx.beginPath(); ctx.ellipse(r*0.42, r*0.40, r*0.50, r*0.38, 0, 0, Math.PI*2);
+    ctx.fillStyle = skin; ctx.fill();
+    /* nariz */
+    ctx.beginPath(); ctx.ellipse(r*0.80, r*0.16, r*0.16, r*0.13, 0, 0, Math.PI*2);
+    ctx.fillStyle = '#20242e'; ctx.fill();
+    /* ojos */
+    ctx.beginPath(); ctx.ellipse(-r*0.10,-r*0.26, r*0.27, r*0.34, 0, 0, Math.PI*2);
+    ctx.ellipse( r*0.40,-r*0.26, r*0.27, r*0.34, 0, 0, Math.PI*2);
+    ctx.fillStyle = '#ffffff'; ctx.fill();
+    const lookY = Math.max(-1, Math.min(1, face.y))*r*0.09;
+    const lookX = (face.x===0?0:1)*r*0.07;
+    ctx.beginPath(); ctx.ellipse(-r*0.06+lookX,-r*0.22+lookY, r*0.13, r*0.17, 0, 0, Math.PI*2);
+    ctx.ellipse( r*0.44+lookX,-r*0.22+lookY, r*0.13, r*0.17, 0, 0, Math.PI*2);
+    ctx.fillStyle = '#14315c'; ctx.fill();
+    /* zapatos */
+    ctx.beginPath(); ctx.ellipse(r*0.30, r*0.94, r*0.42, r*0.22, 0, 0, Math.PI*2);
+    ctx.fillStyle = '#e8453c'; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(r*0.30, r*0.90, r*0.40, r*0.09, 0, 0, Math.PI*2);
+    ctx.fillStyle = '#f4f6f8'; ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* --- Badniks ------------------------------------------------------- */
+function drawBadnik(g, x, y, r){
+  const fright = isFrightened(g);
+  const flashing = fright && game.frightTimer < 2 && Math.floor(game.frightTimer*7)%2 === 0;
+  const eaten = (g.state === 'eaten');
+  ctx.save();
+  ctx.translate(x, y);
+
+  if(eaten){                                     // solo ojos volviendo a casa
+    ctx.shadowColor = 'rgba(160,230,255,.9)'; ctx.shadowBlur = 10;
+    drawBadnikEyes(g, r*0.95, r);
+    ctx.restore();
+    return;
+  }
+
+  const face = (g.dir.x || g.dir.y) ? g.dir : {x:0,y:1};
+  ctx.scale(face.x < 0 ? -1 : 1, 1);
+
+  const wob = Math.sin(game.time*9 + g.idx)*0.10;
+  ctx.rotate(wob*0.5);
+
+  let col1 = '#ff6b5e', col2 = '#c02a20';
+  if(g.key === 'buzz'){ col1 = '#ffe07a'; col2 = '#d9a300'; }
+  if(g.key === 'crab'){ col1 = '#ffab5e'; col2 = '#c46316'; }
+  if(g.key === 'cater'){ col1 = '#9df0a2'; col2 = '#2f9146'; }
+  if(fright){ col1 = flashing ? '#ffffff' : '#4a6bff'; col2 = flashing ? '#cfe6ff' : '#22309a'; }
+
+  ctx.shadowColor = fright ? 'rgba(120,150,255,.85)' : 'rgba(255,110,90,.5)';
+  ctx.shadowBlur = 10;
+
+  const grad = ctx.createRadialGradient(-r*0.3,-r*0.35,r*0.1, 0,0,r*1.15);
+  grad.addColorStop(0, col1); grad.addColorStop(1, col2);
+  ctx.fillStyle = grad;
+
+  if(g.key === 'motobug'){
+    ctx.beginPath(); ctx.ellipse(0,-r*0.12, r*1.02, r*0.88, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, r*0.62, r*0.42, 0, Math.PI*2);          // rueda
+    ctx.fillStyle = '#1b1f2a'; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, r*0.62, r*0.17, 0, Math.PI*2);
+    ctx.fillStyle = '#6d7789'; ctx.fill();
+    ctx.strokeStyle = '#1b1f2a'; ctx.lineWidth = 1.6;                    // antenas
+    ctx.beginPath(); ctx.moveTo(-r*0.45,-r*0.8); ctx.lineTo(-r*0.85,-r*1.35);
+    ctx.moveTo( r*0.45,-r*0.8); ctx.lineTo( r*0.85,-r*1.35); ctx.stroke();
+  }else if(g.key === 'buzz'){
+    ctx.beginPath(); ctx.ellipse(0,0, r*1.05, r*0.72, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath();                                                     // aguijón
+    ctx.moveTo(-r*1.0, 0); ctx.lineTo(-r*1.6, r*0.18); ctx.lineTo(-r*0.95, r*0.36);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(240,250,255,.72)';                             // alas
+    const flap = Math.sin(game.time*22)*0.5;
+    ctx.save(); ctx.rotate(-0.5+flap);
+    ctx.beginPath(); ctx.ellipse(-r*0.15,-r*0.85, r*0.60, r*0.30, 0, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+    ctx.save(); ctx.rotate(0.35+flap);
+    ctx.beginPath(); ctx.ellipse(-r*0.25,-r*0.72, r*0.52, r*0.26, 0, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#2a2118';                                           // franjas
+    ctx.fillRect(-r*0.15,-r*0.68, r*0.22, r*0.5);
+    ctx.fillRect(r*0.30,-r*0.58, r*0.20, r*0.42);
+  }else if(g.key === 'crab'){
+    ctx.beginPath(); ctx.arc(0,0,r*0.95,0,Math.PI*2); ctx.fill();
+    const open = 0.30 + Math.sin(game.time*7)*0.18;
+    for(const s of [-1,1]){
+      ctx.save(); ctx.scale(s,1); ctx.rotate(open);
+      ctx.beginPath(); ctx.moveTo(r*0.7,-r*0.15); ctx.lineTo(r*1.5,-r*0.55); ctx.lineTo(r*1.45,r*0.05);
+      ctx.closePath(); ctx.fillStyle = col2; ctx.fill();
+      ctx.restore();
+    }
+    ctx.strokeStyle = col2; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(-r*0.35,-r*0.85); ctx.lineTo(-r*0.45,-r*1.3);
+    ctx.moveTo( r*0.35,-r*0.85); ctx.lineTo( r*0.45,-r*1.3); ctx.stroke();
+  }else{ /* caterkiller */
+    for(let i=0;i<3;i++){
+      ctx.beginPath(); ctx.arc(-i*r*0.52, 0, r*(0.72 - i*0.10), 0, Math.PI*2); ctx.fill();
+    }
+    for(let i=0;i<3;i++){                                                // púas
+      ctx.beginPath();
+      ctx.moveTo(-i*r*0.52 - r*0.16, -r*0.5);
+      ctx.lineTo(-i*r*0.52, -r*(0.98 - i*0.14));
+      ctx.lineTo(-i*r*0.52 + r*0.16, -r*0.5);
+      ctx.closePath(); ctx.fillStyle = col2; ctx.fill();
+    }
+  }
+  ctx.shadowBlur = 0;
+
+  if(fright){
+    ctx.beginPath();                                                     // boca asustada
+    ctx.moveTo(-r*0.4, r*0.32);
+    for(let i=0;i<4;i++) ctx.lineTo(-r*0.4 + i*r*0.27 + r*0.13, r*0.32 + (i%2? -r*0.2 : r*0.16));
+    ctx.strokeStyle = flashing ? '#2b3fd6' : '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  drawBadnikEyes(g, g.key === 'crab' ? r*0.62 : r*0.78, r, fright, flashing);
+  ctx.restore();
+}
+
+function drawBadnikEyes(g, size, r, fright, flashing){
+  const ex = clamp(g.eyeX, -1, 1)*r*0.16;
+  const ey = clamp(g.eyeY, -1, 1)*r*0.16;
+  const eyeCol = fright ? (flashing ? '#22309a' : '#ffffff') : '#ffffff';
+  const pupCol = fright ? (flashing ? '#ffffff' : '#101a44') : '#101a44';
+  for(const s of [-1,1]){
+    ctx.beginPath();
+    ctx.ellipse(s*size*0.55, -r*0.05, size*0.42, size*0.48, 0, 0, Math.PI*2);
+    ctx.fillStyle = eyeCol; ctx.fill();
+    ctx.beginPath();
+    ctx.arc(s*size*0.55 + ex, -r*0.05 + ey, size*0.20, 0, Math.PI*2);
+    ctx.fillStyle = pupCol; ctx.fill();
+  }
+}
+
+/* --- Anillos / Esmeraldas ------------------------------------------ */
+function drawPellets(){
+  const pulse = 0.5 + 0.5*Math.sin(game.time*7);
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      const v = pellets[r*COLS+c];
+      if(!v) continue;
+      const x = tileCX(c), y = tileCY(r);
+      if(v === 1){
+        const rr = 2.6 + pulse*0.35;
+        ctx.beginPath(); ctx.arc(x,y,rr,0,Math.PI*2);
+        ctx.fillStyle = '#ffd24a'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x-rr*0.3, y-rr*0.35, rr*0.4, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(255,250,215,.95)'; ctx.fill();
+      }else{
+        const s = 6.6 + pulse*1.5;
+        ctx.save();
+        ctx.translate(x,y);
+        ctx.rotate(game.time*1.6);
+        ctx.shadowColor = 'rgba(150,240,255,.9)'; ctx.shadowBlur = 14;
+        const grad = ctx.createLinearGradient(-s,-s,s,s);
+        grad.addColorStop(0,'#ff5d6c'); grad.addColorStop(0.25,'#ffd24a');
+        grad.addColorStop(0.5,'#5df08a'); grad.addColorStop(0.75,'#4fc3f7');
+        grad.addColorStop(1,'#c07aff');
+        ctx.beginPath();
+        ctx.moveTo(0,-s); ctx.lineTo(s,0); ctx.lineTo(0,s); ctx.lineTo(-s,0);
+        ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.beginPath(); ctx.moveTo(0,-s*0.45); ctx.lineTo(s*0.45,0);
+        ctx.lineTo(0,s*0.45); ctx.lineTo(-s*0.45,0); ctx.closePath();
+        ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+}
+
+/* --- Objetos de bonus --------------------------------------------- */
+function drawItem(key, x, y, s){
+  ctx.save(); ctx.translate(x,y);
+  switch(key){
+    case 'ring':
+      ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = s*0.32;
+      ctx.beginPath(); ctx.arc(0,0,s*0.72,0,Math.PI*2); ctx.stroke();
+      ctx.strokeStyle = '#fff6c8'; ctx.lineWidth = s*0.12;
+      ctx.beginPath(); ctx.arc(-s*0.15,-s*0.18, s*0.55, Math.PI*1.05, Math.PI*1.75); ctx.stroke();
+      break;
+    case 'chao':
+      ctx.fillStyle = '#7fd4ff';
+      ctx.beginPath(); ctx.ellipse(0,s*0.15, s*0.7, s*0.62, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0,-s*0.55, s*0.5, s*0.42, 0, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.ellipse(-s*0.2,-s*0.55, s*0.14, s*0.18, 0, 0, Math.PI*2);
+      ctx.ellipse(s*0.2,-s*0.55, s*0.14, s*0.18, 0, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#123';
+      ctx.beginPath(); ctx.arc(-s*0.2,-s*0.53, s*0.07, 0, Math.PI*2);
+      ctx.arc(s*0.2,-s*0.53, s*0.07, 0, Math.PI*2); ctx.fill();
+      break;
+    case 'flicky':
+      ctx.fillStyle = '#4fa8ff';
+      ctx.beginPath(); ctx.ellipse(0,0, s*0.75, s*0.62, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(s*0.45,-s*0.5, s*0.45, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#ffd24a';
+      ctx.beginPath(); ctx.moveTo(s*0.8,-s*0.5); ctx.lineTo(s*1.5,-s*0.35); ctx.lineTo(s*0.8,-s*0.15); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(s*0.55,-s*0.62, s*0.16, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#123';
+      ctx.beginPath(); ctx.arc(s*0.58,-s*0.62, s*0.08, 0, Math.PI*2); ctx.fill();
+      break;
+    case 'emerald':
+      ctx.shadowColor = 'rgba(120,240,255,.9)'; ctx.shadowBlur = 12;
+      ctx.rotate(0.3);
+      ctx.beginPath(); ctx.moveTo(0,-s); ctx.lineTo(s*0.75,0); ctx.lineTo(0,s); ctx.lineTo(-s*0.75,0);
+      ctx.closePath();
+      const gg = ctx.createLinearGradient(-s,-s,s,s);
+      gg.addColorStop(0,'#5df08a'); gg.addColorStop(1,'#1fa8d8');
+      ctx.fillStyle = gg; ctx.fill();
+      break;
+    case 'shield':
+      ctx.strokeStyle = '#4fc3f7'; ctx.lineWidth = s*0.22;
+      ctx.beginPath(); ctx.arc(0,0,s*0.85,0,Math.PI*2); ctx.stroke();
+      ctx.fillStyle = 'rgba(79,195,247,.28)';
+      ctx.beginPath(); ctx.arc(0,0,s*0.75,0,Math.PI*2); ctx.fill();
+      break;
+    case 'shoe':
+      ctx.fillStyle = '#e8453c';
+      ctx.beginPath(); ctx.ellipse(0,s*0.3, s*0.85, s*0.5, 0, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(-s*0.85, s*0.15, s*1.7, s*0.22);
+      ctx.fillStyle = '#ffd24a';
+      ctx.beginPath(); ctx.arc(s*0.3, s*0.3, s*0.14, 0, Math.PI*2); ctx.fill();
+      break;
+    case 'tails':
+      ctx.fillStyle = '#ff9f43';
+      ctx.beginPath(); ctx.ellipse(0,s*0.1, s*0.6, s*0.55, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(0,-s*0.5, s*0.48, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = '#ffd9b0'; ctx.lineWidth = s*0.2;
+      ctx.beginPath(); ctx.arc(0,-s*0.2, s*0.45, Math.PI*0.1, Math.PI*1.05); ctx.stroke();
+      break;
+    default:  /* super */
+      drawSonic(0,0, s*0.85, {x:1,y:0}, 0, {super:true});
+      break;
+  }
+  ctx.restore();
+}
+
+/* --- HUD ----------------------------------------------------------- */
+function drawHud(){
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 13px "Trebuchet MS", sans-serif';
+  ctx.fillStyle = '#7fb6e0';
+  ctx.textAlign = 'left';   ctx.fillText('PUNTOS', 14, 18);
+  ctx.textAlign = 'center'; ctx.fillText('RÉCORD', CW/2, 18);
+  ctx.textAlign = 'right';  ctx.fillText('NIVEL', CW-14, 18);
+
+  ctx.font = 'bold 24px Consolas, "Courier New", monospace';
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';   ctx.fillText(String(game.score).padStart(1,'0'), 14, 36);
+  ctx.textAlign = 'center'; ctx.fillStyle = '#ffd24a'; ctx.fillText(String(game.hiscore), CW/2, 36);
+  ctx.textAlign = 'right';  ctx.fillStyle = '#7fd4ff'; ctx.fillText(String(game.level), CW-14, 36);
+
+  /* vidas */
+  const y = HUD_TOP + MAZE_H + HUD_BOTTOM/2 + 2;
+  for(let i=0;i<Math.max(0,game.lives);i++){
+    drawSonicIcon(30 + i*34, y, 12);
+  }
+  /* últimos objetos conseguidos */
+  for(let i=0;i<Math.min(game.bonuses.length, 5);i++){
+    const it = game.bonuses[game.bonuses.length - 1 - i];
+    drawItem(it.key, CW - 30 - i*40, y, 11);
+  }
+  ctx.restore();
+}
+function drawSonicIcon(x,y,r){
+  ctx.save(); ctx.translate(x,y);
+  ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2);
+  const g = ctx.createRadialGradient(-r*0.3,-r*0.3,r*0.2,0,0,r);
+  g.addColorStop(0,'#6fcbff'); g.addColorStop(1,'#1a5bb8');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-r*0.2,-r*0.7); ctx.quadraticCurveTo(-r*1.7,-r*1.1,-r*1.4,-r*0.05);
+  ctx.quadraticCurveTo(-r*1.2,r*0.5,-r*0.5,r*0.35); ctx.closePath();
+  ctx.fillStyle = '#1a5bb8'; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(r*0.35,r*0.1, r*0.5, r*0.55, 0, 0, Math.PI*2);
+  ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(r*0.45,r*0.12, r*0.2, r*0.26, 0, 0, Math.PI*2);
+  ctx.fillStyle = '#12315c'; ctx.fill();
+  ctx.restore();
+}
+
+/* --- Mensajes centrales -------------------------------------------- */
+function bigText(txt, yOff, color, size){
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold ' + (size||30) + 'px "Trebuchet MS", sans-serif';
+  ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(2,8,20,.9)';
+  ctx.strokeText(txt, MAZE_W/2, HUD_TOP + MAZE_H*0.5 + (yOff||0));
+  ctx.fillStyle = color || '#ffd24a';
+  ctx.shadowColor = color || '#ffd24a'; ctx.shadowBlur = 18;
+  ctx.fillText(txt, MAZE_W/2, HUD_TOP + MAZE_H*0.5 + (yOff||0));
+  ctx.restore();
+}
+
+/* --- Render -------------------------------------------------------- */
+function render(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,CW,CH);
+
+  /* fondo */
+  const bg = ctx.createRadialGradient(CW/2, HUD_TOP + MAZE_H*0.35, 60, CW/2, HUD_TOP+MAZE_H*0.5, MAZE_H*0.8);
+  bg.addColorStop(0, '#08152c'); bg.addColorStop(1, '#03050d');
+  ctx.fillStyle = bg; ctx.fillRect(0,0,CW,CH);
+
+  if(mazeLayer){
+    ctx.drawImage(mazeLayer, 0, 0, CW, CH);
+    if(game.state === 'clear' && Math.floor(game.flash*8)%2 === 0){
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(mazeLayer, 0, 0, CW, CH); ctx.restore();
+    }
+  }
+
+  drawPellets();
+
+  if(game.bonus){
+    const blink = game.bonus.t < 3 && Math.floor(game.bonus.t*8)%2 === 0;
+    if(!blink) drawItem(ITEMS[game.bonus.idx].key, tileCX(13)+TILE/2, tileCY(17), 13);
+  }
+
+  /* badniks */
+  for(const g of badniks){
+    drawBadnik(g, g.x, g.y, 11);
+    if(g.x < TILE*1.5) drawBadnik(g, g.x + MAZE_W, g.y, 11);
+    else if(g.x > MAZE_W - TILE*1.5) drawBadnik(g, g.x - MAZE_W, g.y, 11);
+  }
+
+  /* jugador */
+  if(game.state !== 'over'){
+    const p = player;
+    const moving = (game.state === 'play') && (p.dir.x || p.dir.y);
+    const dying = (game.state === 'dying');
+    let opts = { spin: moving && !dying, super: game.frightTimer > 0 };
+    if(dying){
+      const k = clamp(game.dyingT/1.6, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = 1 - k*0.85;
+      drawSonic(p.x, p.y - k*10, 11*(1-k*0.55), {x:0,y:0}, game.time*22, {spin:true});
+      ctx.restore();
+      opts = null;
+    }
+    if(opts){
+      const face = p.dir.x || p.dir.y ? p.dir : p.face;
+      drawSonic(p.x, p.y, 11.5, face, p.spin, { spin: moving, super: game.frightTimer > 0 });
+      if(p.x < TILE*1.5)        drawSonic(p.x + MAZE_W, p.y, 11.5, face, p.spin, {spin:moving, super:game.frightTimer>0});
+      else if(p.x > MAZE_W - TILE*1.5) drawSonic(p.x - MAZE_W, p.y, 11.5, face, p.spin, {spin:moving, super:game.frightTimer>0});
+    }
+  }
+
+  /* partículas */
+  for(const pt of game.particles){
+    const a = clamp(pt.life/pt.max, 0, 1);
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(pt.x, pt.y); ctx.rotate(pt.rot);
+    ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(0,0,5.5,0,Math.PI*2); ctx.stroke();
+    ctx.restore();
+  }
+
+  /* textos flotantes */
+  for(const pu of game.popups){
+    ctx.save();
+    ctx.globalAlpha = clamp(pu.life/pu.max, 0, 1);
+    ctx.font = 'bold 15px "Trebuchet MS", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const x = pu.x < 0 ? CW/2 : pu.x, y = pu.y < 0 ? (HUD_TOP + MAZE_H*0.5 + 60) : pu.y;
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(2,8,20,.85)';
+    ctx.strokeText(pu.text, x, y);
+    ctx.fillStyle = pu.color; ctx.fillText(pu.text, x, y);
+    ctx.restore();
+  }
+
+  /* mensajes de estado */
+  if(game.state === 'ready') bigText('¡LISTO!', 4, '#ffd24a', 30);
+  if(game.state === 'clear') bigText('¡ZONA COMPLETADA!', 0, '#7fd4ff', 26);
+  if(game.state === 'paused') bigText('PAUSA', 0, '#ffffff', 34);
+  if(game.state === 'over')  bigText('GAME OVER', 0, '#ff6b5e', 34);
+
+  drawHud();
+}
+
+/* ------------------------------------------------------------------ *
+ * 12) INTERFAZ (overlays y controles)
+ * ------------------------------------------------------------------ */
+const overlay = document.getElementById('overlay');
+const overlayCard = document.getElementById('overlayCard');
+const btnPause = document.getElementById('btnPause');
+const btnSound = document.getElementById('btnSound');
+
+function showOverlay(html){ overlayCard.innerHTML = html; overlay.classList.add('on'); }
+function hideOverlay(){ overlay.classList.remove('on'); }
+
+function showTitle(){
+  game.state = 'title';
+  Sound.sirenStop();
+  showOverlay(`
+    <h1>SONIC<span class="gold">-</span>MAN</h1>
+    <h2>Fuga de Green Hill</h2>
+    <p>Come todos los <b style="color:#ffd24a">anillos</b> del laberinto y huye de los badniks.
+    Con cada <b style="color:#7fd4ff">esmeralda del caos</b> te transformas en
+    <b style="color:#ffd24a">Super Sonic</b> y puedes destruir a los robots.</p>
+    <div class="row">
+      <button class="btn" id="btnStart">▶ JUGAR</button>
+    </div>
+    <div class="keys">
+      <span><b>← ↑ ↓ →</b> o <b>WASD</b> mover</span>
+      <span><b>P</b> pausa</span>
+      <span><b>M</b> sonido</span>
+      <span>En móvil: desliza o usa la cruceta</span>
+    </div>
+  `);
+  document.getElementById('btnStart').onclick = () => { hideOverlay(); startGame(); };
+}
+function showGameOver(){
+  showOverlay(`
+    <h1>GAME <span class="gold">OVER</span></h1>
+    <h2>Puntuación: ${game.score} · Récord: ${game.hiscore}</h2>
+    <p>Llegaste al nivel ${game.level} con ${game.lives>0?game.lives:0} vida(s) de sobra.</p>
+    <div class="row"><button class="btn" id="btnRestart">↻ JUGAR OTRA VEZ</button></div>
+  `);
+  document.getElementById('btnRestart').onclick = () => { hideOverlay(); startGame(); };
+}
+function showPause(){
+  showOverlay(`
+    <h1>PAUSA</h1>
+    <h2>Puntos: ${game.score} · Nivel ${game.level}</h2>
+    <div class="row">
+      <button class="btn" id="btnResume">▶ SEGUIR</button>
+      <button class="btn ghost" id="btnQuit">↻ Reiniciar</button>
+    </div>
+  `);
+  document.getElementById('btnResume').onclick = () => { togglePause(); };
+  document.getElementById('btnQuit').onclick = () => { hideOverlay(); startGame(); };
+}
+
+function startGame(){
+  Sound.init(); Sound.resume();
+  game.score = 0; game.level = 1; game.lives = 3; game.extraAwarded = false;
+  game.bonuses = []; game.bonusCount = 0;
+  resetLevel();
+  Sound.startJingle();
+}
+
+function togglePause(){
+  if(game.state === 'play' || game.state === 'ready'){
+    game._beforePause = game.state;
+    game.state = 'paused';
+    showPause();
+    Sound.sirenSet(0,false);
+  }else if(game.state === 'paused'){
+    game.state = game._beforePause || 'play';
+    hideOverlay();
+  }
+}
+
+function toggleSound(){
+  Sound.on = !Sound.on;
+  btnSound.textContent = Sound.on ? '🔊 Sonido' : '🔇 Silencio';
+  if(!Sound.on && Sound.sirenGain) Sound.sirenGain.gain.value = 0;
+}
+
+/* teclado */
+const KEYMAP = {
+  arrowup:'up', arrowdown:'down', arrowleft:'left', arrowright:'right',
+  w:'up', s:'down', a:'left', d:'right'
+};
+function setDir(name){
+  const d = { up:D_UP, down:D_DOWN, left:D_LEFT, right:D_RIGHT }[name];
+  if(!d || !player) return;
+  player.want = { x:d.x, y:d.y };
+  if(!(player.dir.x || player.dir.y)) player.face = { x:d.x, y:d.y };
+}
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if(k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') e.preventDefault();
+  if(KEYMAP[k]){ setDir(KEYMAP[k]); return; }
+  if(k === 'p' || k === 'escape'){ if(game.state !== 'title' && game.state !== 'over') togglePause(); return; }
+  if(k === 'm'){ toggleSound(); return; }
+  if(k === 'enter' && (game.state === 'title' || game.state === 'over')){ hideOverlay(); startGame(); }
+});
+
+/* táctil: deslizar sobre el tablero */
+let touchStart = null;
+canvas.addEventListener('touchstart', e => {
+  const t = e.changedTouches[0];
+  touchStart = { x:t.clientX, y:t.clientY };
+  e.preventDefault();
+}, {passive:false});
+canvas.addEventListener('touchmove', e => {
+  if(!touchStart) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
+  const TH = 22;
+  if(Math.abs(dx) < TH && Math.abs(dy) < TH) return;
+  if(Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 'right' : 'left');
+  else setDir(dy > 0 ? 'down' : 'up');
+  touchStart = { x:t.clientX, y:t.clientY };
+  e.preventDefault();
+}, {passive:false});
+canvas.addEventListener('touchend', e => { touchStart = null; e.preventDefault(); }, {passive:false});
+
+/* cruceta */
+document.querySelectorAll('#pad button[data-dir]').forEach(b => {
+  const go = e => { e.preventDefault(); setDir(b.dataset.dir); };
+  b.addEventListener('touchstart', go, {passive:false});
+  b.addEventListener('mousedown', go);
+  b.addEventListener('pointerdown', go);
+});
+if(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+
+btnPause.addEventListener('click', () => { if(game.state !== 'title' && game.state !== 'over') togglePause(); });
+btnSound.addEventListener('click', toggleSound);
+document.addEventListener('visibilitychange', () => { if(document.hidden && game.state === 'play') togglePause(); });
+window.addEventListener('resize', () => { setupCanvas(); });
+
+/* ------------------------------------------------------------------ *
+ * 13) ARRANQUE
+ * ------------------------------------------------------------------ */
+setupCanvas();
+computeHomeDist();
+resetLevel();          // construye pellets y deja el tablero listo para el título
+game.state = 'title';
+showTitle();
+syncPixel(player);
+badniks.forEach(syncPixel);
+requestAnimationFrame(frame);
+
+/* Hook de depuración: desde la consola del navegador puedes inspeccionar
+   o ajustar el juego, p. ej. SONICMAN.game.level = 5                */
+window.SONICMAN = {
+  game, player, pellets, grid, cellAt, setDir, startGame, togglePause,
+  get badniks(){ return badniks; },
+  COLS, ROWS
+};
+})();
+</script>
+</body>
+</html>
